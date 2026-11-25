@@ -34,7 +34,7 @@ function InlineEditor({
 }: {
   initial: string
   placeholder: string
-  onSave: (v: string) => Promise<void>
+  onSave: (v: string) => Promise<unknown>
   onDone: () => void
 }): JSX.Element {
   const [value, setValue] = useState(initial)
@@ -120,25 +120,27 @@ export default function NotesPanel({
     }, 600)
     return () => clearTimeout(t)
   }, [draft, wholeText])
-  // 切走 / 关掉面板前把没落库的草稿补写出去（卸载时直接走 IPC，不等镜像刷新）
+  // 切走 / 关掉面板前把没落库的草稿补写出去（同论文切标签会顺带刷新镜像，换论文只写入旧 paperId）
   const latest = useRef({ draft, wholeText, paperId: paper.id })
   latest.current = { draft, wholeText, paperId: paper.id }
   useEffect(
     () => () => {
       const { draft: d, wholeText: w, paperId } = latest.current
-      if (d !== w) void window.api.saveNote({ paperId, page: null, content: d }).catch(() => {})
+      if (d !== w) void upsertNote({ paperId, page: null, content: d }).catch(() => {})
     },
     []
   )
 
-  // 就地编辑：批注文字 / 页面笔记（`a{id}` / `n{id}`）
+  // 就地编辑：批注文字 / 页面笔记（`a{id}` / `n{id}`），以及新建中的页面笔记（锁定创建时的页码并跟踪首次落库 id）
   const [editing, setEditing] = useState<string | null>(null)
-  const [addingPage, setAddingPage] = useState(false)
+  const [addingPage, setAddingPage] = useState<{ page: number; id?: number } | null>(null)
+  const addingIdRef = useRef<number | undefined>(undefined)
 
   // AI 整理：把批注与笔记交给模型归纳
   const reason = useReasoning()
   const [summary, setSummary] = useState<{ busy: boolean; text: string } | null>(null)
   const stopRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => stopRef.current?.(), [])
   const summarize = (): void => {
     if (summary?.busy) return
     setErr('')
@@ -161,10 +163,13 @@ export default function NotesPanel({
   }
 
   const [delArmed, armDel, disarmDel] = useConfirm()
-  const pageNotes = notes.filter((n) => n.page != null)
-  const hasContent = anns.length > 0 || pageNotes.some((n) => n.content.trim())
+  const pageNotes = notes.filter((n) => n.page != null && n.id !== addingPage?.id)
+  const hasListItems = anns.length > 0 || notes.some((n) => n.page != null && n.content.trim())
+  const hasAnyContent = hasListItems || !!draft.trim() || !!wholeText.trim()
 
   const exportMd = async (): Promise<void> => {
+    // 导出前先把还没防抖落库的全文笔记写入库，确保导出的 Markdown 包含最新文字
+    if (draft !== wholeText) await upsertNote({ paperId: paper.id, page: null, content: draft })
     const r = await window.api.exportNotes(paper.id)
     setErr(!r.ok && r.error ? `导出失败：${r.error}` : '')
   }
@@ -173,21 +178,21 @@ export default function NotesPanel({
     <div className="notes-panel">
       <div className="np-scroll">
         <div className="np-actions">
-          <button className="np-btn" onClick={summarize} disabled={summary?.busy || !hasContent} title="把本篇的批注与笔记交给 AI 归纳成结构化的阅读笔记">
+          <button className="np-btn" onClick={summarize} disabled={summary?.busy || !hasAnyContent} title="把本篇的批注与笔记交给 AI 归纳成结构化的阅读笔记">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3z" />
               <path d="M18.5 15.5l.9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9.9-2.3z" />
             </svg>
             AI 整理
           </button>
-          <button className="np-btn" onClick={() => void exportMd()} disabled={!hasContent} title="批注与笔记导出为 Markdown 文件">
+          <button className="np-btn" onClick={() => void exportMd()} disabled={!hasAnyContent} title="批注与笔记导出为 Markdown 文件">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 15V3M7.5 7.5L12 3l4.5 4.5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
             </svg>
             导出 Markdown
           </button>
           <span className="np-stat ellipsis">
-            {anns.length} 批注 · {pageNotes.length} 页面笔记
+            {anns.length} 批注 · {notes.filter((n) => n.page != null).length} 页面笔记
           </span>
         </div>
 
@@ -254,10 +259,11 @@ export default function NotesPanel({
         <div className="np-addrow">
           <button
             className="np-add"
-            disabled={addingPage}
+            disabled={!!addingPage}
             onClick={() => {
               setEditing(null)
-              setAddingPage(true)
+              addingIdRef.current = undefined
+              setAddingPage({ page })
             }}
           >
             ＋ 第 {page} 页笔记
@@ -267,20 +273,32 @@ export default function NotesPanel({
           <div className="np-item note new">
             <span className="np-bar note" />
             <div className="np-body">
-              {/* 留空失焦 = 不建（主进程把空白笔记视同删除） */}
+              {/* 留空失焦 = 不建（主进程把空白笔记视同删除）；首次防抖落库后记住 id，防止输入停顿时重复建多条 */}
               <InlineEditor
                 initial=""
-                placeholder={`第 ${page} 页的要点、疑问…（自动保存，留空则不建）`}
-                onSave={(v) => upsertNote({ page, content: v })}
-                onDone={() => setAddingPage(false)}
+                placeholder={`第 ${addingPage.page} 页的要点、疑问…（自动保存，留空则不建）`}
+                onSave={async (v) => {
+                  const id = await upsertNote({ id: addingIdRef.current, page: addingPage.page, content: v })
+                  if (id > 0) {
+                    addingIdRef.current = id
+                    setAddingPage((cur) => (cur ? { ...cur, id } : cur))
+                  } else if (!v.trim()) {
+                    addingIdRef.current = undefined
+                    setAddingPage((cur) => (cur ? { page: cur.page } : cur))
+                  }
+                }}
+                onDone={() => {
+                  addingIdRef.current = undefined
+                  setAddingPage(null)
+                }}
               />
             </div>
-            <span className="np-page">p.{page}</span>
+            <span className="np-page">p.{addingPage.page}</span>
           </div>
         )}
 
         <div className="np-list">
-          {!hasContent && !addingPage && (
+          {!hasListItems && !addingPage && (
             <div className="np-empty">
               在 PDF 里<b>划词后点「笔记」</b>，即可给这段原文写批注；点已高亮的地方可以改颜色、补写或删除。
               <br />

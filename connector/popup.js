@@ -132,9 +132,10 @@ async function main() {
   const info = await send('INFO')
   const remembered = (await chrome.storage.local.get('category').catch(() => ({}))).category
 
-  if (isPdfTab(tab.url)) {
-    // 直接打开的 PDF：内置查看器上没法注入脚本，按标签页标题 + 当前地址交给应用
-    const tabTitle = (tab.title || '').replace(/\s*\.pdf$/i, '').trim()
+  const extracted = isPdfTab(tab.url) ? null : await extract(tab.id)
+  if (isPdfTab(tab.url) || (extracted && extracted.isPdf)) {
+    // 直接打开的 PDF（包括无 .pdf 后缀的 arXiv/OpenReview PDF 页）：按标签页标题 + 当前地址交给应用
+    const tabTitle = ((extracted && extracted.pageTitle) || tab.title || '').replace(/\s*\.pdf$/i, '').trim()
     const item = { title: looksLikeTitle(tabTitle) ? tabTitle : '', pageTitle: tabTitle, url: tab.url, attachments: [tab.url], creators: '', date: '', doi: '', venue: '' }
     setStatus('这是一份 PDF', 'on')
     $main.replaceChildren(
@@ -149,7 +150,7 @@ async function main() {
     return
   }
 
-  const item = await extract(tab.id)
+  const item = extracted
   if (!item || (!item.title && !(item.attachments || []).length)) {
     setStatus('没有识别到论文', 'off')
     return $main.replaceChildren(

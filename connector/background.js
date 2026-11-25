@@ -77,6 +77,23 @@ function b64(text) {
   return btoa(bin)
 }
 
+// 与应用侧 connector.ts 的字段上限对齐，防止百位作者论文撑爆 Node 16KB 请求头上限（HTTP 431）
+function compactMeta(item, category) {
+  const s = (v, n) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '')
+  return {
+    category: s(category, 60),
+    item: {
+      title: s(item && item.title, 300),
+      creators: s(item && item.creators, 500),
+      date: s(item && item.date, 40),
+      doi: s(item && item.doi, 200),
+      venue: s(item && item.venue, 200),
+      url: s(item && item.url, 2000),
+      attachments: (Array.isArray(item && item.attachments) ? item.attachments : []).slice(0, 8).map((u) => s(u, 2000)).filter(Boolean)
+    }
+  }
+}
+
 async function save({ item, category }) {
   const base = await findApp()
   if (!base) {
@@ -86,7 +103,7 @@ async function save({ item, category }) {
       message: '没有找到正在运行的 PaperLens。请先打开 PaperLens 桌面应用，再点一次扩展。'
     }
   }
-  const meta = { item, category: category || '' }
+  const meta = compactMeta(item, category)
   const pdf = await fetchPdf(item.attachments)
   try {
     if (pdf) {
@@ -110,7 +127,7 @@ async function info() {
   const base = await findApp()
   if (!base) return null
   try {
-    const r = await fetch(base + '/connector/info', { method: 'POST', headers: JSON_HEADERS, body: '{}' })
+    const r = await fetch(base + '/connector/info', { method: 'POST', headers: JSON_HEADERS, body: '{}', signal: AbortSignal.timeout(4000) })
     return r.ok ? await r.json() : null
   } catch (e) {
     return null

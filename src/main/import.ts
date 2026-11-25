@@ -264,16 +264,20 @@ async function importPapersInternal(items: ImportItem[], send: (ev: string, p: u
     let classified = false
     let aiCat: string | null = null
     try {
-      // 元数据直填（弹窗导入）：标题/作者来自学术 API，直接采用并按年份组 slug，不再调 AI
+      // 元数据直填（弹窗 / 浏览器扩展导入）：标题/作者直接采用并按年份组 slug
+      const manualCat = sanitizeCategoryName(fileCat.get(src) ?? '')
       const meta = fileMeta.get(src)
       if (meta?.title) {
         title = meta.title
         authors = meta.authors ?? ''
         year = meta.year ?? year
         venue = meta.venue ?? ''
-        categorySlug = 'inbox'
         paperSlug = slugify(`${year ?? ''}-${title}`)
-        classified = true
+        // 未指定分类且配了 Key（如扩展选「AI 自动归类」）：仍让 AI 推荐分类，元信息保留直填值
+        if (!manualCat && s.apiKey) {
+          const info = await classifyCached(src)
+          if (info) aiCat = info.categorySlug
+        }
       } else if (s.apiKey) {
         // 预检过则直接命中缓存；没预检过（拖入即导、AI 中途断开重试）现场识别
         const info = await classifyCached(src)
@@ -288,13 +292,13 @@ async function importPapersInternal(items: ImportItem[], send: (ev: string, p: u
         }
       }
       // 用户在队列里选了分类就以其为准（与 AI 推荐一致时仍算 AI 归类）
-      const manualCat = sanitizeCategoryName(fileCat.get(src) ?? '')
       if (manualCat && manualCat !== 'inbox') {
         categorySlug = manualCat
         classified = manualCat === aiCat
       } else if (manualCat === 'inbox') {
         categorySlug = 'inbox'
       } else if (aiCat) {
+        categorySlug = aiCat
         classified = true
       }
       // 出处缺失（AI 识别没给 / 引用导入没带）：查一次学术库把 期刊·作者·年份 补齐，

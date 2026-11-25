@@ -184,6 +184,20 @@ export default function SettingsDialog({
     setBusy(false)
   }
 
+  // 生成带最新 profiles 与激活服务商字段的完整保存载荷，避免测试连接等动作把旧 form.profiles 写回库
+  const mergedSettings = (): Settings => {
+    if (profileSaveTimer.current) {
+      clearTimeout(profileSaveTimer.current)
+      profileSaveTimer.current = null
+    }
+    const active = profiles.find((p) => p.models.includes(form.model)) ?? profiles[0]
+    return {
+      ...form,
+      profiles,
+      ...(active ? { provider: active.provider, apiBase: active.apiBase, apiKey: active.apiKey, models: active.models } : {})
+    }
+  }
+
   // 直测该卡片当前编辑值（key/base 都在卡片上，不依赖已保存的全局配置）
   const testLlm = async (i: number): Promise<void> => {
     const pf = profiles[i]
@@ -196,7 +210,7 @@ export default function SettingsDialog({
       apiKey: pf.apiKey,
       model: pf.models.includes(form.model) ? form.model : pf.models[0] ?? form.model
     }
-    await onSave(form)
+    await onSave(mergedSettings())
     const r = await window.api.testLLM(over)
     if (r.ok) {
       const bal = r.balance ? `，余额 ${r.balance.currency === 'CNY' ? '¥' : r.balance.currency + ' '}${r.balance.amount}` : ''
@@ -224,22 +238,22 @@ export default function SettingsDialog({
     if (!r.models.includes(form.model) && pf.models.includes(form.model)) {
       const preset = guessPreset(pf.apiBase)
       const m = preset && r.models.includes(preset.model) ? preset.model : r.models[0]
-      set({ model: m })
-      await onSave({ model: m, provider: pf.provider, apiBase: pf.apiBase, apiKey: pf.apiKey, models: r.models })
+      set({ model: m, provider: pf.provider, apiBase: pf.apiBase, apiKey: pf.apiKey, models: r.models })
+      await onSave({ model: m, provider: pf.provider, apiBase: pf.apiBase, apiKey: pf.apiKey, models: r.models, profiles: next })
     }
     setLlmTests((t) => ({ ...t, [i]: `✓ 已同步 ${r.models.length} 个模型` }))
   }
 
   const testEmbed = async (): Promise<void> => {
     setEmbedTest('测试中…')
-    await onSave(form)
+    await onSave(mergedSettings())
     const r = await window.api.testEmbed()
     setEmbedTest(r.ok ? `✓ ${r.dim} 维` : `✗ ${r.error ?? '失败'}`)
   }
 
   const testRerankModel = async (): Promise<void> => {
     setRerankTest('测试中…')
-    await onSave(form)
+    await onSave(mergedSettings())
     const r = await window.api.testRerank()
     if (r.ok) {
       const [rel, irr] = r.scores ?? []
@@ -251,20 +265,14 @@ export default function SettingsDialog({
 
   const rebuild = async (): Promise<void> => {
     setBusy(true)
-    await onSave(form)
+    await onSave(mergedSettings())
     await window.api.rebuildIndex()
     setMsg('已清空索引并开始重建，可关闭本窗口')
     setBusy(false)
   }
 
   const save = async (): Promise<void> => {
-    // 当前使用的模型属于哪个配置，就把那个供应商的信息同步为激活配置
-    const active = profiles.find((p) => p.models.includes(form.model)) ?? profiles[0]
-    await onSave({
-      ...form,
-      profiles,
-      ...(active ? { provider: active.provider, apiBase: active.apiBase, apiKey: active.apiKey, models: active.models } : {})
-    })
+    await onSave(mergedSettings())
     onClose()
   }
   saveRef.current = save
@@ -488,7 +496,7 @@ export default function SettingsDialog({
                                 patchPf({ provider: next.id, apiBase: next.base, models: [...next.models] })
                                 // 当前默认模型出自这张卡片：跟着切到新家的默认模型，并同步激活配置
                                 if (pf.models.includes(form.model)) {
-                                  set({ model: next.model })
+                                  set({ model: next.model, provider: next.id, apiBase: next.base, apiKey: pf.apiKey, models: [...next.models] })
                                   void onSave({ model: next.model, provider: next.id, apiBase: next.base, apiKey: pf.apiKey, models: next.models })
                                 }
                               }}

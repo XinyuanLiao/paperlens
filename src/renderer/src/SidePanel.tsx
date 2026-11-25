@@ -64,12 +64,14 @@ const SidePanel = forwardRef<SideControl, Props>(function SidePanel(
   const stopRef = useRef<(() => void) | null>(null)
   // 推理过程（思考模型先于正文输出）：正文一开始就收起
   const reason = useReasoning()
+  const trReason = useReasoning()
 
   const doStop = (): void => {
     stopRef.current?.()
     stopRef.current = null
     setBusy(false)
     reason.clear()
+    trReason.clear()
   }
 
   const scrollBottom = () => setTimeout(() => scrollRef.current?.scrollTo({ top: 1e9, behavior: 'smooth' }), 50)
@@ -88,16 +90,24 @@ const SidePanel = forwardRef<SideControl, Props>(function SidePanel(
       curRef.current = item
       setCtxOn(true) // 自动加入问答上下文
       setBusy(true)
+      trReason.clear()
       stopRef.current = window.api.stream(
         { mode: 'translate', text, context: ctxRef.current.slice(0, 1800) },
         {
+          onReason: (t) => {
+            if (curRef.current === item) trReason.onReason(t)
+          },
           onDelta: (d) => {
             if (curRef.current === item) {
+              trReason.clear()
               item.out += d
               setCurrent({ ...item })
             }
           },
-          onEnd: () => setBusy(false)
+          onEnd: () => {
+            trReason.clear()
+            setBusy(false)
+          }
         }
       )
     },
@@ -106,19 +116,26 @@ const SidePanel = forwardRef<SideControl, Props>(function SidePanel(
       setTab('chat')
       setMsgs((ms) => [...ms, { role: 'user', content: `解释一下这段话：\n「${text}」` }])
       setBusy(true)
+      reason.clear()
       scrollBottom()
       stopRef.current = window.api.stream(
         { mode: 'explain', text, context: ctxRef.current.slice(0, 1800) },
         {
-          onDelta: (d) =>
+          onReason: reason.onReason,
+          onDelta: (d) => {
+            reason.clear()
             setMsgs((ms) => {
               const next = [...ms]
               const last = next[next.length - 1]
               if (last?.role === 'assistant') next[next.length - 1] = { ...last, content: last.content + d }
               else next.push({ role: 'assistant', content: d })
               return next
-            }),
-          onEnd: () => setBusy(false)
+            })
+          },
+          onEnd: () => {
+            reason.clear()
+            setBusy(false)
+          }
         }
       )
       scrollBottom()
@@ -151,6 +168,8 @@ const SidePanel = forwardRef<SideControl, Props>(function SidePanel(
     setCtxOn(false)
     ctxRef.current = ''
     curRef.current = null
+    reason.clear()
+    trReason.clear()
   }
 
   const send = () => {
@@ -378,7 +397,15 @@ const SidePanel = forwardRef<SideControl, Props>(function SidePanel(
                 )}
               </div>
               <div className="src-text">{renderMathText(current.src)}</div>
-              <div className="dst-text">{renderRich(current.out || '翻译中…', undefined, noopJump)}</div>
+              <div className="dst-text">
+                {current.out ? (
+                  renderRich(current.out, undefined, noopJump)
+                ) : trReason.text ? (
+                  <ReasonStrip text={trReason.text} />
+                ) : (
+                  '翻译中…'
+                )}
+              </div>
             </div>
           )}
         </div>

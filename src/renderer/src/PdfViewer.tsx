@@ -646,6 +646,17 @@ const PdfViewer = forwardRef<ViewerHandle, Props>(function PdfViewer(
     prevDocRef.current = doc
     if (prev && prev !== doc) void prev.destroy().catch(() => {})
   }, [doc])
+  // 关掉最后一个标签页导致 PdfViewer 卸载时：销毁最后一份文档并清空批注镜像（避免侧栏残留角标）
+  useEffect(
+    () => () => {
+      if (prevDocRef.current) {
+        void prevDocRef.current.destroy().catch(() => {})
+        prevDocRef.current = null
+      }
+      void loadAnnotations(null)
+    },
+    []
+  )
 
   // 缩放变化时弹窗锚点已失效（内容重排），直接关闭；悬停高亮与矩形缓存同样作废
   useEffect(() => {
@@ -719,7 +730,7 @@ const PdfViewer = forwardRef<ViewerHandle, Props>(function PdfViewer(
       if (!pageNum) return null
       const wrapRect = wrap.getBoundingClientRect()
       const rects = [...range.getClientRects()]
-        .filter((r) => r.width > 1 && r.height > 1)
+        .filter((r) => r.width > 1 && r.height > 1 && r.bottom >= wrapRect.top - 2 && r.top <= wrapRect.bottom + 2)
         .map((r) => ({
           x: (r.left - wrapRect.left) / wrapRect.width,
           y: (r.top - wrapRect.top) / wrapRect.height,
@@ -747,7 +758,20 @@ const PdfViewer = forwardRef<ViewerHandle, Props>(function PdfViewer(
     focusAnnotation(id: number) {
       const h = hls.find((x) => x.id === id)
       if (!h) return
-      scrollToPage(h.page)
+      const sc = scrollRef.current
+      const pageEl = pageRefs.current.get(h.page)
+      const r0 = h.rects[0]
+      if (sc && pageEl && r0) {
+        const scTop = sc.getBoundingClientRect().top
+        const elTop = pageEl.getBoundingClientRect().top - scTop + sc.scrollTop
+        const focus = elTop + r0.y * pageEl.offsetHeight - sc.clientHeight * 0.35
+        sc.scrollTo({ top: Math.max(0, focus), behavior: Math.abs(focus - sc.scrollTop) > sc.clientHeight * 2 ? 'auto' : 'smooth' })
+        setCurPage(h.page)
+        curPageRef.current = h.page
+        onPageContext(textCache.current[h.page] ?? '', h.page)
+      } else {
+        scrollToPage(h.page)
+      }
       // 滚到位后让这条高亮闪两下（不弹批注卡：笔记页里本来就能直接编辑）
       window.setTimeout(() => {
         const el = pageRefs.current.get(h.page)?.querySelector(`[data-ann="${id}"]`)
@@ -1050,6 +1074,10 @@ const PdfViewer = forwardRef<ViewerHandle, Props>(function PdfViewer(
                 setAnnPop(null)
                 setNotePop(id)
               }}
+              onOpenAnn={(id) => {
+                setNotePop(null)
+                setAnnPop(id)
+              }}
             />
           ))}
       </div>
@@ -1105,9 +1133,10 @@ interface PageViewProps {
   registerRef: (el: HTMLDivElement | null) => void
   onPageText: (n: number, text: string) => void
   onOpenNote: (id: number) => void
+  onOpenAnn: (id: number) => void
 }
 
-function PageView({ doc, num, scale, dim, hls, notes, activeAnn, find, registerRef, onPageText, onOpenNote }: PageViewProps): JSX.Element {
+function PageView({ doc, num, scale, dim, hls, notes, activeAnn, find, registerRef, onPageText, onOpenNote, onOpenAnn }: PageViewProps): JSX.Element {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const textRef = useRef<HTMLDivElement>(null)
@@ -1240,12 +1269,17 @@ function PageView({ doc, num, scale, dim, hls, notes, activeAnn, find, registerR
                 style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }}
               />
             ))}
-            {/* 写了批注的高亮在行尾挂一枚小标记：一眼看得出这里有话 */}
+            {/* 写了批注的高亮在行尾挂一枚小标记：一眼看得出这里有话，点击直达批注卡 */}
             {h.note.trim() && h.rects[0] && (
               <span
                 className="hl-note-mark"
                 data-color={h.color}
+                title={h.note.slice(0, 80)}
                 style={{ left: `${Math.min(h.rects[0].x + h.rects[0].w + 0.004, 0.982) * 100}%`, top: `${h.rects[0].y * 100}%` }}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onOpenAnn(h.id)
+                }}
               />
             )}
           </div>

@@ -1391,7 +1391,7 @@ html[data-theme='dark'] .pick-foot { background: linear-gradient(180deg, rgba(31
 html[data-theme='dark'] .hl[data-color] { background: color-mix(in srgb, var(--dot) 34%, transparent); }
 /* 写了批注的高亮：行尾挂一枚陶土色小标签，一眼看得出这里有话 */
 .hl-note-mark {
-  position: absolute; width: 10px; height: 12px; margin-top: -1px;
+  position: absolute; width: 10px; height: 12px; margin-top: -1px; pointer-events: auto; cursor: pointer;
   background: var(--accent); border-radius: 3px 3px 3px 1px;
   clip-path: polygon(0 0, 100% 0, 100% 100%, 30% 100%, 0 78%);
 }

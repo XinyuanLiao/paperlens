@@ -89,11 +89,15 @@ export async function removeAnnotation(id: number): Promise<void> {
 }
 
 // 新建或更新笔记。「空白即删除」「整篇笔记每篇一条」这些规则在主进程，
-// 所以落库后以主进程返回的清单为准刷新镜像
-export async function upsertNote(input: { id?: number; page: number | null; content: string }): Promise<void> {
-  if (paperId == null) return
-  await window.api.saveNote({ id: input.id, paperId, page: input.page, content: input.content })
-  await reloadNotes()
+// 所以落库后以主进程返回的清单为准刷新镜像；返回保存后的笔记 id（删除为 0）
+export async function upsertNote(input: { id?: number; paperId?: number; page: number | null; content: string }): Promise<number> {
+  const pid = input.paperId ?? paperId
+  if (pid == null) return 0
+  // 同一篇内若该条已被本地删除（如刚点删除触发弹窗卸载补写），绝不再写回以免「复活」
+  if (input.id != null && pid === paperId && !notes.some((n) => n.id === input.id)) return 0
+  const savedId = await window.api.saveNote({ id: input.id, paperId: pid, page: input.page, content: input.content })
+  if (pid === paperId) await reloadNotes()
+  return savedId
 }
 
 export async function removeNote(id: number): Promise<void> {

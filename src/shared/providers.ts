@@ -194,6 +194,17 @@ export function migrateRetiredModels<T extends { model: string; apiBase?: string
     changed = true
     // 新默认值必须落在修好的列表里：优先该服务商的预设默认，否则列表首项
     model = owner.after.includes(preferred) ? preferred : (owner.after[0] ?? preferred)
+  } else if (model) {
+    // 旧版向导直填的配置 models 可能为空数组（DEFAULTS.models = []），也要检查顶层 model 本身是否已下线
+    const ownerBase = s.profiles?.find((p) => p.models.includes(model))?.apiBase ?? s.apiBase ?? ''
+    const retired = RETIRED_MODELS[providerKindOf(ownerBase)]
+    if (retired?.has(model)) {
+      const preferred = guessPreset(ownerBase)?.model ?? ''
+      if (preferred) {
+        model = preferred
+        changed = true
+      }
+    }
   }
   if (!changed) return s
   const next = { ...s, model } as T & { profiles?: RetirableProfile[]; models?: string[] }

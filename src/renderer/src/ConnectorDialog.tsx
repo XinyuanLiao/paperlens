@@ -32,7 +32,7 @@ export default function ConnectorDialog({ cats, hasApiKey, onClose }: Props): JS
       void window.api
         .connectorStatus()
         .then((s) => {
-          if (alive && s) setInfo((cur) => (cur ? s : s))
+          if (alive && s) setInfo(s)
         })
         .catch(() => {})
     }
@@ -45,7 +45,7 @@ export default function ConnectorDialog({ cats, hasApiKey, onClose }: Props): JS
           ...cur,
           seen: true,
           lastSeenAt: a.at,
-          recent: a.kind === 'save' ? [a, ...cur.recent.filter((x) => x.at !== a.at)].slice(0, 20) : cur.recent
+          recent: a.kind === 'save' ? [a, ...cur.recent].slice(0, 20) : cur.recent
         }
       })
     })
@@ -162,8 +162,8 @@ export default function ConnectorDialog({ cats, hasApiKey, onClose }: Props): JS
               <div className="connector-empty">还没有通过扩展导入过文献。</div>
             ) : (
               <div className="connector-list">
-                {info.recent.map((a) => (
-                  <div key={a.at} className={`connector-row ${a.status ?? 'error'}`} title={a.message ?? a.title}>
+                {info.recent.map((a, idx) => (
+                  <div key={`${a.at}-${idx}`} className={`connector-row ${a.status ?? 'error'}`} title={a.message ?? a.title}>
                     <span className="connector-row-status">{STATUS_LABEL[a.status ?? 'error']}</span>
                     <span className="ellipsis">{a.title || a.message}</span>
                     <span className="connector-row-time">{new Date(a.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>

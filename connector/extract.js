@@ -113,13 +113,33 @@
   }
 
   window.__paperLensExtract = () => {
+    // 直接在标签页打开的 PDF（如新版 arXiv /pdf/2401.12345 无 .pdf 后缀，内置查看器里没有 meta/a 标签）
+    const isPdfDoc = document.contentType === 'application/pdf' || !!document.querySelector('embed[type*="pdf"]')
+    if (isPdfDoc && !one('citation_title')) {
+      return {
+        title: '',
+        creators: '',
+        date: '',
+        doi: '',
+        venue: '',
+        url: location.href,
+        pageTitle: squash(document.title),
+        attachments: [location.href],
+        isPdf: true
+      }
+    }
     const ld = fromJsonLd()
     const links = Array.from(document.querySelectorAll('a[href]'))
       .map((a) => a.getAttribute('href') || '')
       .filter((h) => h && !/^(javascript:|mailto:|#|data:)/i.test(h))
       .map(abs)
       .filter(Boolean)
-    const attachments = Array.from(new Set([...metas('citation_pdf_url').map(abs).filter(Boolean), ...ld.pdf, ...links.filter(pdfLike)])).slice(0, 8)
+    const frames = Array.from(document.querySelectorAll('iframe[src], embed[src]'))
+      .map((el) => el.getAttribute('src') || '')
+      .filter((h) => h && !/^(javascript:|about:|data:)/i.test(h))
+      .map(abs)
+      .filter(Boolean)
+    const attachments = Array.from(new Set([...metas('citation_pdf_url').map(abs).filter(Boolean), ...ld.pdf, ...frames.filter(pdfLike), ...links.filter(pdfLike)])).slice(0, 8)
     const title = first(one('citation_title'), one('dc.title'), one('DC.Title'), ld.title)
     return {
       title,

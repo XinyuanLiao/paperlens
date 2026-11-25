@@ -198,7 +198,7 @@ const normTitle = (s: string): string => (s || '').toLowerCase().replace(/[^a-z0
 
 // 文件名只留安全字符：临时文件要沿用下载名 / 地址末段，但二者都来自外部
 function safeStem(name: string): string {
-  return (name || 'paper').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\.pdf$/i, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'paper'
+  return (name || 'paper').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\.pdf$/i, '').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 80) || 'paper'
 }
 
 // 待导入 PDF 的落盘位置：<临时目录>/paperlens-import/<时间戳-随机>/<文件名>.pdf。
@@ -326,17 +326,31 @@ function readBody(req: http.IncomingMessage, max: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
     let size = 0
+    let done = false
+    const fail = (err: Error): void => {
+      if (done) return
+      done = true
+      reject(err)
+    }
     req.on('data', (c: Buffer) => {
+      if (done) return
       size += c.length
       if (size > max) {
-        reject(new Error('请求体过大'))
+        fail(new Error('请求体过大'))
         req.destroy()
         return
       }
       chunks.push(c)
     })
-    req.on('end', () => resolve(Buffer.concat(chunks)))
-    req.on('error', reject)
+    req.on('end', () => {
+      if (done) return
+      done = true
+      resolve(Buffer.concat(chunks))
+    })
+    req.on('close', () => {
+      if (!done && !req.complete) fail(new Error('连接提前关闭'))
+    })
+    req.on('error', fail)
   })
 }
 
@@ -440,54 +454,62 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
 
 // ---------- 生命周期 ----------
 
-export function startConnector(h: ConnectorHost): void {
-  if (server || port) return
+export function startConnector(h: ConnectorHost): Promise<void> {
+  if (server || port) return Promise.resolve()
   host = h
-  const attempt = (n: number): void => {
-    if (n >= PORT_TRIES) {
-      server = null
-      port = null
-      startError = `${PORT_BASE}–${PORT_BASE + PORT_TRIES - 1} 端口都被占用，扩展导入服务没能启动。可在「浏览器扩展导入」里点「重新启动服务」`
-      console.error('[connector]', startError)
-      return
-    }
-    const s = http.createServer((req, res) => {
-      void handle(req, res).catch((err) => {
-        try {
-          reply(res, 500, { ok: false, status: 'error', message: `服务内部错误：${String(err).slice(0, 160)}` } satisfies SaveResult)
-        } catch {
-          /* 响应已发出 */
-        }
+  return new Promise((resolve) => {
+    const attempt = (n: number): void => {
+      if (n >= PORT_TRIES) {
+        server = null
+        port = null
+        startError = `${PORT_BASE}–${PORT_BASE + PORT_TRIES - 1} 端口都被占用，扩展导入服务没能启动。可在「浏览器扩展导入」里点「重新启动服务」`
+        console.error('[connector]', startError)
+        resolve()
+        return
+      }
+      const s = http.createServer((req, res) => {
+        void handle(req, res).catch((err) => {
+          try {
+            reply(res, 500, { ok: false, status: 'error', message: `服务内部错误：${String(err).slice(0, 160)}` } satisfies SaveResult)
+          } catch {
+            /* 响应已发出 */
+          }
+        })
       })
-    })
-    s.on('error', (err: NodeJS.ErrnoException) => {
-      if (err.code === 'EADDRINUSE') return attempt(n + 1)
-      server = null
-      port = null
-      startError = `扩展导入服务启动失败：${String(err.message ?? err).slice(0, 160)}`
-      console.error('[connector]', startError)
-    })
-    s.listen(PORT_BASE + n, '127.0.0.1', () => {
-      console.log(`[connector] 浏览器扩展导入服务已就绪：http://127.0.0.1:${PORT_BASE + n}/connector`)
-    })
-    server = s
-    port = PORT_BASE + n
-  }
-  attempt(0)
+      server = s
+      s.on('error', (err: NodeJS.ErrnoException) => {
+        if (err.code === 'EADDRINUSE') return attempt(n + 1)
+        server = null
+        port = null
+        startError = `扩展导入服务启动失败：${String(err.message ?? err).slice(0, 160)}`
+        console.error('[connector]', startError)
+        resolve()
+      })
+      s.listen(PORT_BASE + n, '127.0.0.1', () => {
+        port = PORT_BASE + n
+        console.log(`[connector] 浏览器扩展导入服务已就绪：http://127.0.0.1:${port}/connector`)
+        resolve()
+      })
+    }
+    attempt(0)
+  })
 }
 
-export function stopConnector(): void {
-  if (server) {
-    server.close()
-    server = null
-  }
+export function stopConnector(): Promise<void> {
   port = null
+  if (!server) return Promise.resolve()
+  const s = server
+  server = null
+  return new Promise((resolve) => {
+    s.close(() => resolve())
+    s.closeAllConnections?.()
+  })
 }
 
-export function restartConnector(h: ConnectorHost): ConnectorStatus {
-  stopConnector()
+export async function restartConnector(h: ConnectorHost): Promise<ConnectorStatus> {
+  await stopConnector()
   startError = ''
-  startConnector(h)
+  await startConnector(h)
   return connectorStatus()
 }
 

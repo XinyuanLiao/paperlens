@@ -20,7 +20,7 @@ export interface MdBlock {
 // 「Reference Signal Generation」「Reference Frame Oriented Control」这类正经小节
 // 会被当成参考文献，整节内容从索引里消失
 const BACK_MATTER_HEADING =
-  /^(?:(?:[A-Z]?\.?\s*)?\d+(?:\.\d+)*\.?\s+)?(?:references?(?:\s+cited)?|bibliography|acknowledg(?:e)?ments?|author\s+biographies?|biograph(?:y|ies)|参考文献|致\s*谢|作者简介)\s*[.:：]?$/i
+  /^(?:(?:(?:\d+(?:\.\d+)*|[IVXLC]+|[A-Z])\.?\s+)|(?:[A-Z]\.\s*\d+(?:\.\d+)*\.?\s+))?(?:references?(?:\s+cited)?|bibliography|acknowledg(?:e)?ments?|author\s+biographies?|biograph(?:y|ies)|参考文献|致\s*谢|作者简介)\s*[.:：]?$/i
 const APPENDIX_HEADING = /^(?:appendix|appendices|supplementary|附\s*录)/i
 const ABSTRACT_HEADING = /^(?:abstract|summary|摘\s*要)\b/i
 const CAPTION_RE = /^(?:figure|fig\.|table|图|表)\s*\d+/i

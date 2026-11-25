@@ -375,6 +375,8 @@ app.whenReady().then(async () => {
   check('迁移：中转站上的同名模型不动（可能仍在提供）', providers.migrateRetiredModels(relay) === relay, '')
   const flat = providers.migrateRetiredModels({ apiBase: KIMI.apiBase, model: 'kimi-latest', models: ['kimi-latest', 'moonshot-v1-8k'] })
   check('迁移：老式扁平配置同样覆盖', flat.model === 'kimi-k3.1-pro' && flat.models.length === 3, flat)
+  const wiz = providers.migrateRetiredModels({ apiBase: KIMI.apiBase, model: 'kimi-k2-0711-preview', models: [] })
+  check('迁移：向导直填（models 为空）同样替换下线模型', wiz.model === 'kimi-k3.1-pro', wiz)
 
   // ---------- JSON 宽容解析 ----------
   check('JSON 宽容解析：```json 围栏', JSON.stringify(llm.parseJsonLoose('```json\n{"a":1}\n```')) === '{"a":1}', '')

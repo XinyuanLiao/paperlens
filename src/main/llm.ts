@@ -154,6 +154,7 @@ function armTimeout(external: AbortSignal | undefined, firstMs: number, idleMs: 
   }
   let timer = setTimeout(trip, firstMs)
   const onAbort = (): void => ac.abort()
+  if (external?.aborted) ac.abort()
   external?.addEventListener('abort', onAbort)
   return {
     signal: ac.signal,

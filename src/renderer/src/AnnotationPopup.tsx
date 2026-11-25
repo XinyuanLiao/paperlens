@@ -91,26 +91,28 @@ function NoteTextarea({
 }
 
 // 输入防抖落库；卸载（关闭浮层）时把没来得及保存的内容补写出去，一个字都不丢
-function useAutosave(value: string, initial: string, save: (v: string) => void): void {
+function useAutosave(value: string, initial: string, save: (v: string) => void, skipRef?: React.RefObject<boolean>): void {
   const latest = useRef(value)
   latest.current = value
   const saved = useRef(initial)
   const saveRef = useRef(save)
   saveRef.current = save
   useEffect(() => {
-    if (value === saved.current) return
+    if (skipRef?.current || value === saved.current) return
     const t = setTimeout(() => {
+      if (skipRef?.current) return
       saved.current = value
       saveRef.current(value)
     }, 450)
     return () => clearTimeout(t)
-  }, [value])
+  }, [value, skipRef])
   useEffect(
     () => () => {
+      if (skipRef?.current) return
       const last = latest.current
       if (last !== saved.current) saveRef.current(last)
     },
-    []
+    [skipRef]
   )
 }
 
@@ -229,9 +231,10 @@ export function PageNotePopover({
 }): JSX.Element {
   const [value, setValue] = useState(note.content)
   const [confirmDel, setConfirmDel] = useState(false)
+  const deletedRef = useRef(false)
   const { ref, pos } = useAnchored(anchor, POP_W)
   useDismiss(ref, onClose)
-  useAutosave(value, note.content, onSave)
+  useAutosave(value, note.content, onSave, deletedRef)
   useEffect(() => {
     if (!confirmDel) return
     const t = setTimeout(() => setConfirmDel(false), 2600)
@@ -254,6 +257,7 @@ export function PageNotePopover({
           className={`pop-del ${confirmDel ? 'confirm' : ''}`}
           onClick={() => {
             if (confirmDel) {
+              deletedRef.current = true
               onClose()
               onDelete()
             } else setConfirmDel(true)

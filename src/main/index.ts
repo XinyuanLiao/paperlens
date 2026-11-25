@@ -203,7 +203,9 @@ function registerIpc(): void {
     defaultCategory: connectorCategory()
   })
   ipcMain.handle('connector:status', (e) => (fromMain(e) ? connectorInfo() : null))
-  ipcMain.handle('connector:restart', (e) => (fromMain(e) ? { ...restartConnector(connectorHost), recent: recentActivity(), defaultCategory: connectorCategory() } : null))
+  ipcMain.handle('connector:restart', async (e) =>
+    fromMain(e) ? { ...(await restartConnector(connectorHost)), recent: recentActivity(), defaultCategory: connectorCategory() } : null
+  )
   // 打开扩展目录：返回空串表示成功，否则是错误信息
   ipcMain.handle('connector:open-dir', (e) => (fromMain(e) ? openConnectorDir() : ''))
   // 扩展弹窗里的默认分类（应用这边记着，扩展每次保存时带上）
